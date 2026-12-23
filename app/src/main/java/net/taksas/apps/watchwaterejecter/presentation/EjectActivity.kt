@@ -192,7 +192,7 @@ fun EjectLayout() {
 
     Icon(
         Icons.Filled.BubbleChart,
-        contentDescription = "airplane",
+        contentDescription = null,
         modifier = Modifier
             .size(64.dp),
         tint = Color(0xFF99CCFF)
@@ -351,17 +351,17 @@ fun AudioPlayer() {
     val context = LocalContext.current
     val mediaPlayer = remember { MediaPlayer() }
     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    val originalVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
-
-    // 音量を任意のものに設定
-    audioManager.setStreamVolume(
-        AudioManager.STREAM_ALARM,
-        (audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM) * SOUND_LEVEL).toInt(),
-        0
-    );
-
 
     DisposableEffect(key1 = mediaPlayer) {
+        val originalVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+
+        // 音量を任意のものに設定
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_ALARM,
+            (audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM) * SOUND_LEVEL).toInt(),
+            0
+        )
+
         // assetsフォルダからファイルを開く
         val assetFileDescriptor: AssetFileDescriptor = context.assets.openFd("$SOUND_PATTERN.wav")
         mediaPlayer.setDataSource(
@@ -379,10 +379,6 @@ fun AudioPlayer() {
         mediaPlayer.setVolume(1F, 1F)
         mediaPlayer.setLooping(true)
         mediaPlayer.prepare()
-        mediaPlayer.setOnCompletionListener {
-            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalVolume, 0)
-            mediaPlayer.release()
-        }
         mediaPlayer.start()
 
 
@@ -412,7 +408,8 @@ fun AudioPlayer() {
 
 
         // x秒後に実行する処理を記述する
-        Handler(Looper.getMainLooper()).postDelayed({
+        val handler = Handler(Looper.getMainLooper())
+        val stopEjecting = Runnable {
             // 終了処理
             try {
                 if (mediaPlayer.isPlaying) {
@@ -431,11 +428,20 @@ fun AudioPlayer() {
                 vibrator?.cancel()
             }
             EjectActivity.finishActivity()
-        },  (SOUND_LENGTH * 1000).toLong()) // ミリ秒
+        }
+        handler.postDelayed(stopEjecting, (SOUND_LENGTH * 1000).toLong()) // ミリ秒
 
 
 
         onDispose {
+            // If the screen closes early, stop the timer and the vibration too
+            handler.removeCallbacks(stopEjecting)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                vibratorManager?.cancel()
+            } else {
+                vibrator?.cancel()
+            }
+
             try {
                 if (mediaPlayer.isPlaying) {
                     mediaPlayer.stop()
